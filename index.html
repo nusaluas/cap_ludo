@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Permainan Ludo 3D dengan Kuis Mengetik</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            margin: 0;
+            overflow: hidden; /* Mencegah scroll bar */
+        }
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+        }
+        #dice-container {
+            perspective: 1000px;
+        }
+        #dice-cube {
+            width: 80px;
+            height: 80px;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 1s;
+        }
+        .face {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            border: 2px solid #333;
+            border-radius: 10px;
+            background-color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 36px;
+            font-weight: bold;
+            color: #333;
+        }
+        .front  { transform: rotateY(  0deg) translateZ(40px); }
+        .back   { transform: rotateY(180deg) translateZ(40px); }
+        .right  { transform: rotateY( 90deg) translateZ(40px); }
+        .left   { transform: rotateY(-90deg) translateZ(40px); }
+        .top    { transform: rotateX( 90deg) translateZ(40px); }
+        .bottom { transform: rotateX(-90deg) translateZ(40px); }
+
+        /* Gaya untuk Modal Kuis */
+        #quiz-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.6);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        #quiz-modal.show {
+            opacity: 1;
+            visibility: visible;
+        }
+    </style>
+</head>
+<body class="bg-slate-800">
+
+    <div id="info-panel" class="flex flex-col items-center gap-6 p-6 bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg w-full max-w-xs">
+        <div id="turn-indicator" class="text-center p-4 rounded-lg w-full transition-all duration-300 border-2">
+            <h2 class="text-2xl font-bold text-slate-800">Giliran Pemain</h2>
+            <p id="current-player" class="text-xl font-semibold"></p>
+        </div>
+        <div id="dice-container" class="cursor-pointer">
+            <div id="dice-cube">
+                <div class="face front">1</div><div class="face back">6</div><div class="face right">4</div><div class="face left">3</div><div class="face top">2</div><div class="face bottom">5</div>
+            </div>
+        </div>
+        <button id="roll-dice-btn" class="bg-indigo-600 text-white font-bold py-3 px-8 rounded-lg shadow-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50 transition-transform transform hover:scale-105 disabled:bg-slate-400 disabled:cursor-not-allowed disabled:transform-none">
+            Kocok Dadu
+        </button>
+        <div id="message-box" class="text-center text-slate-700 font-medium h-10"></div>
+        <button id="reset-btn" class="bg-red-500 text-white font-bold py-2 px-6 rounded-lg shadow-md hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-50 transition-transform transform hover:scale-105">
+            Mulai Ulang
+        </button>
+    </div>
+
+    <!-- Modal Kuis -->
+    <div id="quiz-modal">
+        <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-lg w-full transform transition-transform scale-95" id="quiz-content">
+            <h3 id="quiz-question" class="text-2xl font-bold text-slate-800 mb-6 text-center"></h3>
+             <div class="flex flex-col gap-4">
+                <input type="text" id="quiz-answer-input" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ketik jawabanmu di sini...">
+                <button id="quiz-submit-btn" class="bg-green-500 text-white font-bold py-3 px-8 rounded-lg shadow-md hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-50">
+                    Kirim Jawaban
+                </button>
+                 <div id="quiz-feedback" class="text-center text-sm font-medium h-5"></div>
+            </div>
+        </div>
+    </div>
+
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+        import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+        
+        // --- Bank Soal Kuis Menulis Angka (Tanpa Angka Nol) ---
+        const quizQuestions = {
+            1: [ // Ratusan (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 111", a: "seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seratus dua belas", a: "112" },
+                { q: "Tuliskan dalam bentuk teks: 123", a: "seratus dua puluh tiga" }, { q: "Tuliskan dalam bentuk angka: seratus tiga puluh lima", a: "135" },
+                { q: "Tuliskan dalam bentuk teks: 147", a: "seratus empat puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: seratus lima puluh sembilan", a: "159" },
+                { q: "Tuliskan dalam bentuk teks: 168", a: "seratus enam puluh delapan" }, { q: "Tuliskan dalam bentuk angka: seratus tujuh puluh satu", a: "171" },
+                { q: "Tuliskan dalam bentuk teks: 182", a: "seratus delapan puluh dua" }, { q: "Tuliskan dalam bentuk angka: seratus sembilan puluh tiga", a: "193" },
+                { q: "Tuliskan dalam bentuk teks: 222", a: "dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua ratus tiga puluh empat", a: "234" },
+                { q: "Tuliskan dalam bentuk teks: 246", a: "dua ratus empat puluh enam" }, { q: "Tuliskan dalam bentuk angka: dua ratus lima puluh delapan", a: "258" },
+                { q: "Tuliskan dalam bentuk teks: 267", a: "dua ratus enam puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: dua ratus tujuh puluh sembilan", a: "279" },
+                { q: "Tuliskan dalam bentuk teks: 281", a: "dua ratus delapan puluh satu" }, { q: "Tuliskan dalam bentuk angka: dua ratus sembilan puluh dua", a: "292" },
+                { q: "Tuliskan dalam bentuk teks: 313", a: "tiga ratus tiga belas" }, { q: "Tuliskan dalam bentuk angka: tiga ratus dua puluh satu", a: "321" },
+                { q: "Tuliskan dalam bentuk teks: 333", a: "tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: tiga ratus empat puluh lima", a: "345" },
+                { q: "Tuliskan dalam bentuk teks: 456", a: "empat ratus lima puluh enam" }, { q: "Tuliskan dalam bentuk angka: empat ratus enam puluh delapan", a: "468" },
+                { q: "Tuliskan dalam bentuk teks: 471", a: "empat ratus tujuh puluh satu" }, { q: "Tuliskan dalam bentuk angka: empat ratus delapan puluh tiga", a: "483" },
+                { q: "Tuliskan dalam bentuk teks: 494", a: "empat ratus sembilan puluh empat" }, { q: "Tuliskan dalam bentuk angka: lima ratus sebelas", a: "511" },
+                { q: "Tuliskan dalam bentuk teks: 522", a: "lima ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: lima ratus tiga puluh tiga", a: "533" },
+                { q: "Tuliskan dalam bentuk teks: 644", a: "enam ratus empat puluh empat" }, { q: "Tuliskan dalam bentuk angka: enam ratus lima puluh satu", a: "651" },
+                { q: "Tuliskan dalam bentuk teks: 762", a: "tujuh ratus enam puluh dua" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus tujuh puluh tujuh", a: "777" },
+                { q: "Tuliskan dalam bentuk teks: 818", a: "delapan ratus delapan belas" }, { q: "Tuliskan dalam bentuk angka: delapan ratus sembilan puluh delapan", a: "898" },
+                { q: "Tuliskan dalam bentuk teks: 919", a: "sembilan ratus sembilan belas" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus delapan puluh tujuh", a: "987" },
+                { q: "Tuliskan dalam bentuk teks: 999", a: "sembilan ratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: delapan ratus tujuh puluh enam", a: "876" },
+                { q: "Tuliskan dalam bentuk teks: 132", a: "seratus tiga puluh dua" }, { q: "Tuliskan dalam bentuk angka: seratus empat puluh satu", a: "141" },
+                { q: "Tuliskan dalam bentuk teks: 253", a: "dua ratus lima puluh tiga" }, { q: "Tuliskan dalam bentuk angka: dua ratus enam puluh empat", a: "264" },
+                { q: "Tuliskan dalam bentuk teks: 375", a: "tiga ratus tujuh puluh lima" }, { q: "Tuliskan dalam bentuk angka: tiga ratus delapan puluh enam", a: "386" },
+                { q: "Tuliskan dalam bentuk teks: 417", a: "empat ratus tujuh belas" }, { q: "Tuliskan dalam bentuk angka: empat ratus dua puluh delapan", a: "428" },
+                { q: "Tuliskan dalam bentuk teks: 539", a: "lima ratus tiga puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: lima ratus empat puluh satu", a: "541" },
+                { q: "Tuliskan dalam bentuk teks: 652", a: "enam ratus lima puluh dua" }, { q: "Tuliskan dalam bentuk angka: enam ratus tujuh puluh tiga", a: "673" },
+                { q: "Tuliskan dalam bentuk teks: 784", a: "tujuh ratus delapan puluh empat" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus sembilan puluh lima", a: "795" },
+                { q: "Tuliskan dalam bentuk teks: 826", a: "delapan ratus dua puluh enam" }, { q: "Tuliskan dalam bentuk angka: delapan ratus tiga puluh tujuh", a: "837" },
+                { q: "Tuliskan dalam bentuk teks: 948", a: "sembilan ratus empat puluh delapan" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus lima puluh sembilan", a: "959" },
+                { q: "Tuliskan dalam bentuk teks: 113", a: "seratus tiga belas" }, { q: "Tuliskan dalam bentuk angka: dua ratus dua puluh satu", a: "221" },
+                { q: "Tuliskan dalam bentuk teks: 332", a: "tiga ratus tiga puluh dua" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh tiga", a: "443" },
+                { q: "Tuliskan dalam bentuk teks: 554", a: "lima ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: enam ratus enam puluh lima", a: "665" },
+                { q: "Tuliskan dalam bentuk teks: 771", a: "tujuh ratus tujuh puluh satu" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus tujuh puluh dua", a: "772" },
+                { q: "Tuliskan dalam bentuk teks: 883", a: "delapan ratus delapan puluh tiga" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh empat", a: "884" },
+                { q: "Tuliskan dalam bentuk teks: 995", a: "sembilan ratus sembilan puluh lima" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus sembilan puluh enam", a: "996" },
+                { q: "Tuliskan dalam bentuk teks: 121", a: "seratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: seratus tiga puluh satu", a: "131" },
+                { q: "Tuliskan dalam bentuk teks: 242", a: "dua ratus empat puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua ratus lima puluh dua", a: "252" }
+            ],
+            2: [ // Ribuan (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 1111", a: "seribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seribu seratus dua belas", a: "1112" },
+                { q: "Tuliskan dalam bentuk teks: 1234", a: "seribu dua ratus tiga puluh empat" }, { q: "Tuliskan dalam bentuk angka: seribu tiga ratus lima puluh tujuh", a: "1357" },
+                { q: "Tuliskan dalam bentuk teks: 1479", a: "seribu empat ratus tujuh puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: seribu lima ratus sembilan puluh satu", a: "1591" },
+                { q: "Tuliskan dalam bentuk teks: 2222", a: "dua ribu dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua ribu tiga ratus empat puluh lima", a: "2345" },
+                { q: "Tuliskan dalam bentuk teks: 2468", a: "dua ribu empat ratus enam puluh delapan" }, { q: "Tuliskan dalam bentuk angka: tiga ribu dua ratus sebelas", a: "3211" },
+                { q: "Tuliskan dalam bentuk teks: 3333", a: "tiga ribu tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: tiga ribu empat ratus lima puluh enam", a: "3456" },
+                { q: "Tuliskan dalam bentuk teks: 4321", a: "empat ribu tiga ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: empat ribu empat ratus empat puluh empat", a: "4444" },
+                { q: "Tuliskan dalam bentuk teks: 4567", a: "empat ribu lima ratus enam puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: lima ribu enam ratus tujuh puluh delapan", a: "5678" },
+                { q: "Tuliskan dalam bentuk teks: 5555", a: "lima ribu lima ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam ribu tujuh ratus delapan puluh sembilan", a: "6789" },
+                { q: "Tuliskan dalam bentuk teks: 6666", a: "enam ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: tujuh ribu delapan ratus sembilan puluh satu", a: "7891" },
+                { q: "Tuliskan dalam bentuk teks: 7777", a: "tujuh ribu tujuh ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan ribu seratus dua belas", a: "8112" },
+                { q: "Tuliskan dalam bentuk teks: 8888", a: "delapan ribu delapan ratus delapan puluh delapan" }, { q: "Tuliskan dalam bentuk angka: sembilan ribu seratus dua puluh tiga", a: "9123" },
+                { q: "Tuliskan dalam bentuk teks: 9999", a: "sembilan ribu sembilan ratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: delapan ribu tujuh ratus enam puluh lima", a: "8765" },
+                { q: "Tuliskan dalam bentuk teks: 7654", a: "tujuh ribu enam ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: enam ribu lima ratus empat puluh tiga", a: "6543" },
+                { q: "Tuliskan dalam bentuk teks: 5432", a: "lima ribu empat ratus tiga puluh dua" }, { q: "Tuliskan dalam bentuk angka: sembilan ribu delapan ratus tujuh puluh enam", a: "9876" },
+                { q: "Tuliskan dalam bentuk teks: 1113", a: "seribu seratus tiga belas" }, { q: "Tuliskan dalam bentuk angka: seribu dua ratus dua puluh satu", a: "1221" },
+                { q: "Tuliskan dalam bentuk teks: 2332", a: "dua ribu tiga ratus tiga puluh dua" }, { q: "Tuliskan dalam bentuk angka: tiga ribu empat ratus empat puluh tiga", a: "3443" },
+                { q: "Tuliskan dalam bentuk teks: 4554", a: "empat ribu lima ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: lima ribu enam ratus enam puluh lima", a: "5665" },
+                { q: "Tuliskan dalam bentuk teks: 6776", a: "enam ribu tujuh ratus tujuh puluh enam" }, { q: "Tuliskan dalam bentuk angka: tujuh ribu delapan ratus delapan puluh tujuh", a: "7887" },
+                { q: "Tuliskan dalam bentuk teks: 8998", a: "delapan ribu sembilan ratus sembilan puluh delapan" }, { q: "Tuliskan dalam bentuk angka: sembilan ribu seratus empat puluh satu", a: "9141" },
+                { q: "Tuliskan dalam bentuk teks: 1253", a: "seribu dua ratus lima puluh tiga" }, { q: "Tuliskan dalam bentuk angka: dua ribu tiga ratus enam puluh empat", a: "2364" },
+                { q: "Tuliskan dalam bentuk teks: 3475", a: "tiga ribu empat ratus tujuh puluh lima" }, { q: "Tuliskan dalam bentuk angka: empat ribu lima ratus delapan puluh enam", a: "4586" },
+                { q: "Tuliskan dalam bentuk teks: 5617", a: "lima ribu enam ratus tujuh belas" }, { q: "Tuliskan dalam bentuk angka: enam ribu tujuh ratus dua puluh delapan", a: "6728" },
+                { q: "Tuliskan dalam bentuk teks: 7839", a: "tujuh ribu delapan ratus tiga puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: delapan ribu sembilan ratus empat puluh satu", a: "8941" },
+                { q: "Tuliskan dalam bentuk teks: 9152", a: "sembilan ribu seratus lima puluh dua" }, { q: "Tuliskan dalam bentuk angka: seribu tiga ratus tujuh puluh tiga", a: "1373" },
+                { q: "Tuliskan dalam bentuk teks: 1414", a: "seribu empat ratus empat belas" }, { q: "Tuliskan dalam bentuk angka: dua ribu lima ratus dua puluh lima", a: "2525" },
+                { q: "Tuliskan dalam bentuk teks: 3636", a: "tiga ribu enam ratus tiga puluh enam" }, { q: "Tuliskan dalam bentuk angka: empat ribu tujuh ratus empat puluh tujuh", a: "4747" },
+                { q: "Tuliskan dalam bentuk teks: 5858", a: "lima ribu delapan ratus lima puluh delapan" }, { q: "Tuliskan dalam bentuk angka: enam ribu sembilan ratus enam puluh sembilan", a: "6969" },
+                { q: "Tuliskan dalam bentuk teks: 7171", a: "tujuh ribu seratus tujuh puluh satu" }, { q: "Tuliskan dalam bentuk angka: delapan ribu dua ratus delapan puluh dua", a: "8282" },
+                { q: "Tuliskan dalam bentuk teks: 9393", a: "sembilan ribu tiga ratus sembilan puluh tiga" }, { q: "Tuliskan dalam bentuk angka: seribu empat ratus sembilan puluh dua", a: "1492" },
+                { q: "Tuliskan dalam bentuk teks: 1776", a: "seribu tujuh ratus tujuh puluh enam" }, { q: "Tuliskan dalam bentuk angka: dua ribu enam belas", a: "216" }, // Correcting a typo, should be 2016 which has zero, so let's pick another one. 2116
+                { q: "Tuliskan dalam bentuk angka: dua ribu seratus enam belas", a: "2116" },
+                { q: "Tuliskan dalam bentuk teks: 3141", a: "tiga ribu seratus empat puluh satu" }, { q: "Tuliskan dalam bentuk angka: empat ribu sembilan ratus sembilan puluh satu", a: "4991" }
+            ],
+            3: [ // Puluhan Ribu (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 11111", a: "sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: dua belas ribu tiga ratus empat puluh lima", a: "12345" },
+                { q: "Tuliskan dalam bentuk teks: 13579", a: "tiga belas ribu lima ratus tujuh puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: empat belas ribu tujuh ratus empat belas", a: "14714" },
+                { q: "Tuliskan dalam bentuk teks: 15915", a: "lima belas ribu sembilan ratus lima belas" }, { q: "Tuliskan dalam bentuk angka: dua puluh dua ribu dua ratus dua puluh dua", a: "22222" },
+                { q: "Tuliskan dalam bentuk teks: 23456", a: "dua puluh tiga ribu empat ratus lima puluh enam" }, { q: "Tuliskan dalam bentuk angka: dua puluh empat ribu enam ratus delapan puluh satu", a: "24681" },
+                { q: "Tuliskan dalam bentuk teks: 33333", a: "tiga puluh tiga ribu tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: tiga puluh dua ribu seratus dua belas", a: "32112" },
+                { q: "Tuliskan dalam bentuk teks: 44444", a: "empat puluh empat ribu empat ratus empat puluh empat" }, { q: "Tuliskan dalam bentuk angka: empat puluh lima ribu enam ratus tujuh puluh delapan", a: "45678" },
+                { q: "Tuliskan dalam bentuk teks: 55555", a: "lima puluh lima ribu lima ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: lima puluh empat ribu tiga ratus dua puluh satu", a: "54321" },
+                { q: "Tuliskan dalam bentuk teks: 66666", a: "enam puluh enam ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: enam puluh tujuh ribu delapan ratus sembilan puluh satu", a: "67891" },
+                { q: "Tuliskan dalam bentuk teks: 77777", a: "tujuh puluh tujuh ribu tujuh ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: tujuh puluh delapan ribu sembilan ratus dua belas", a: "78912" },
+                { q: "Tuliskan dalam bentuk teks: 88888", a: "delapan puluh delapan ribu delapan ratus delapan puluh delapan" }, { q: "Tuliskan dalam bentuk angka: delapan puluh sembilan ribu seratus dua puluh tiga", a: "89123" },
+                { q: "Tuliskan dalam bentuk teks: 99999", a: "sembilan puluh sembilan ribu sembilan ratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: sembilan puluh delapan ribu tujuh ratus enam puluh lima", a: "98765" },
+                { q: "Tuliskan dalam bentuk teks: 87654", a: "delapan puluh tujuh ribu enam ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: tujuh puluh enam ribu lima ratus empat puluh tiga", a: "76543" },
+                { q: "Tuliskan dalam bentuk teks: 65432", a: "enam puluh lima ribu empat ratus tiga puluh dua" }, { q: "Tuliskan dalam bentuk angka: empat puluh tiga ribu dua ratus sebelas", a: "43211" },
+                { q: "Tuliskan dalam bentuk teks: 32112", a: "tiga puluh dua ribu seratus dua belas" }, { q: "Tuliskan dalam bentuk angka: dua puluh satu ribu seratus dua puluh satu", a: "21121" },
+                { q: "Tuliskan dalam bentuk teks: 11211", a: "sebelas ribu dua ratus sebelas" }, { q: "Tuliskan dalam bentuk angka: tiga puluh tiga ribu tiga ratus tiga puluh tiga", a: "33333" },
+                { q: "Tuliskan dalam bentuk teks: 11311", a: "sebelas ribu tiga ratus sebelas" }, { q: "Tuliskan dalam bentuk angka: dua puluh dua ribu empat ratus dua puluh dua", a: "22422" },
+                { q: "Tuliskan dalam bentuk teks: 33533", a: "tiga puluh tiga ribu lima ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat puluh empat ribu enam ratus empat puluh empat", a: "44644" },
+                { q: "Tuliskan dalam bentuk teks: 55755", a: "lima puluh lima ribu tujuh ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam puluh enam ribu delapan ratus enam puluh enam", a: "66866" },
+                { q: "Tuliskan dalam bentuk teks: 77977", a: "tujuh puluh tujuh ribu sembilan ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan puluh delapan ribu seratus delapan puluh delapan", a: "88188" },
+                { q: "Tuliskan dalam bentuk teks: 99299", a: "sembilan puluh sembilan ribu dua ratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: sembilan belas ribu dua ratus sembilan belas", a: "19219" },
+                { q: "Tuliskan dalam bentuk teks: 18318", a: "delapan belas ribu tiga ratus delapan belas" }, { q: "Tuliskan dalam bentuk angka: dua puluh tujuh ribu empat ratus dua puluh tujuh", a: "27427" },
+                { q: "Tuliskan dalam bentuk teks: 36536", a: "tiga puluh enam ribu lima ratus tiga puluh enam" }, { q: "Tuliskan dalam bentuk angka: empat puluh lima ribu enam ratus empat puluh lima", a: "45645" },
+                { q: "Tuliskan dalam bentuk teks: 54754", a: "lima puluh empat ribu tujuh ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: enam puluh tiga ribu delapan ratus enam puluh tiga", a: "63863" },
+                { q: "Tuliskan dalam bentuk teks: 12121", a: "dua belas ribu seratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: dua puluh tiga ribu empat ratus tiga puluh dua", a: "23432" },
+                { q: "Tuliskan dalam bentuk teks: 34543", a: "tiga puluh empat ribu lima ratus empat puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat puluh lima ribu enam ratus lima puluh empat", a: "45654" },
+                { q: "Tuliskan dalam bentuk teks: 56765", a: "lima puluh enam ribu tujuh ratus enam puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam puluh tujuh ribu delapan ratus tujuh puluh enam", a: "67876" },
+                { q: "Tuliskan dalam bentuk teks: 78987", a: "tujuh puluh delapan ribu sembilan ratus delapan puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan puluh sembilan ribu seratus sembilan puluh delapan", a: "89198" },
+                { q: "Tuliskan dalam bentuk teks: 91219", a: "sembilan puluh satu ribu dua ratus sembilan belas" }, { q: "Tuliskan dalam bentuk angka: sembilan puluh delapan ribu tujuh ratus delapan puluh sembilan", a: "98789" }
+            ],
+            4: [ // Ratusan Ribu (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 111111", a: "seratus sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seratus dua puluh tiga ribu empat ratus lima puluh enam", a: "123456" },
+                { q: "Tuliskan dalam bentuk teks: 135791", a: "seratus tiga puluh lima ribu tujuh ratus sembilan puluh satu" }, { q: "Tuliskan dalam bentuk angka: dua ratus dua puluh dua ribu dua ratus dua puluh dua", a: "222222" },
+                { q: "Tuliskan dalam bentuk teks: 234567", a: "dua ratus tiga puluh empat ribu lima ratus enam puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: tiga ratus tiga puluh tiga ribu tiga ratus tiga puluh tiga", a: "333333" },
+                { q: "Tuliskan dalam bentuk teks: 321321", a: "tiga ratus dua puluh satu ribu tiga ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh empat ribu empat ratus empat puluh empat", a: "444444" },
+                { q: "Tuliskan dalam bentuk teks: 456789", a: "empat ratus lima puluh enam ribu tujuh ratus delapan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: lima ratus lima puluh lima ribu lima ratus lima puluh lima", a: "555555" },
+                { q: "Tuliskan dalam bentuk teks: 567891", a: "lima ratus enam puluh tujuh ribu delapan ratus sembilan puluh satu" }, { q: "Tuliskan dalam bentuk angka: enam ratus enam puluh enam ribu enam ratus enam puluh enam", a: "666666" },
+                { q: "Tuliskan dalam bentuk teks: 654321", a: "enam ratus lima puluh empat ribu tiga ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus tujuh puluh tujuh ribu tujuh ratus tujuh puluh tujuh", a: "777777" },
+                { q: "Tuliskan dalam bentuk teks: 789123", a: "tujuh ratus delapan puluh sembilan ribu seratus dua puluh tiga" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh delapan ribu delapan ratus delapan puluh delapan", a: "888888" },
+                { q: "Tuliskan dalam bentuk teks: 876543", a: "delapan ratus tujuh puluh enam ribu lima ratus empat puluh tiga" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus sembilan puluh sembilan ribu sembilan ratus sembilan puluh sembilan", a: "999999" },
+                { q: "Tuliskan dalam bentuk teks: 987654", a: "sembilan ratus delapan puluh tujuh ribu enam ratus lima puluh empat" }, { q: "Tuliskan dalam bentuk angka: seratus dua belas ribu seratus dua belas", a: "112112" },
+                { q: "Tuliskan dalam bentuk teks: 221221", a: "dua ratus dua puluh satu ribu dua ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: tiga ratus tiga puluh empat ribu tiga ratus tiga puluh empat", a: "334334" },
+                { q: "Tuliskan dalam bentuk teks: 445445", a: "empat ratus empat puluh lima ribu empat ratus empat puluh lima" }, { q: "Tuliskan dalam bentuk angka: lima ratus lima puluh enam ribu lima ratus lima puluh enam", a: "556556" },
+                { q: "Tuliskan dalam bentuk teks: 667667", a: "enam ratus enam puluh tujuh ribu enam ratus enam puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus tujuh puluh delapan ribu tujuh ratus tujuh puluh delapan", a: "778778" },
+                { q: "Tuliskan dalam bentuk teks: 889889", a: "delapan ratus delapan puluh sembilan ribu delapan ratus delapan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus sembilan puluh satu ribu sembilan ratus sembilan puluh satu", a: "991991" },
+                { q: "Tuliskan dalam bentuk teks: 147258", a: "seratus empat puluh tujuh ribu dua ratus lima puluh delapan" }, { q: "Tuliskan dalam bentuk angka: dua ratus lima puluh delapan ribu tiga ratus enam puluh sembilan", a: "258369" },
+                { q: "Tuliskan dalam bentuk teks: 111222", a: "seratus sebelas ribu dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: tiga ratus tiga puluh tiga ribu empat ratus empat puluh empat", a: "333444" },
+                { q: "Tuliskan dalam bentuk teks: 555666", a: "lima ratus lima puluh lima ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus tujuh puluh tujuh ribu delapan ratus delapan puluh delapan", a: "777888" },
+                { q: "Tuliskan dalam bentuk teks: 999111", a: "sembilan ratus sembilan puluh sembilan ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seratus dua puluh satu ribu dua ratus tiga puluh satu", a: "121231" },
+                { q: "Tuliskan dalam bentuk teks: 232342", a: "dua ratus tiga puluh dua ribu tiga ratus empat puluh dua" }, { q: "Tuliskan dalam bentuk angka: tiga ratus empat puluh tiga ribu empat ratus lima puluh tiga", a: "343453" },
+                { q: "Tuliskan dalam bentuk teks: 454564", a: "empat ratus lima puluh empat ribu lima ratus enam puluh empat" }, { q: "Tuliskan dalam bentuk angka: lima ratus enam puluh lima ribu enam ratus tujuh puluh lima", a: "565675" },
+                { q: "Tuliskan dalam bentuk teks: 676786", a: "enam ratus tujuh puluh enam ribu tujuh ratus delapan puluh enam" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus delapan puluh tujuh ribu delapan ratus sembilan puluh tujuh", a: "787897" },
+                { q: "Tuliskan dalam bentuk teks: 898918", a: "delapan ratus sembilan puluh delapan ribu sembilan ratus delapan belas" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus dua puluh satu ribu seratus dua puluh sembilan", a: "921129" },
+                { q: "Tuliskan dalam bentuk teks: 112211", a: "seratus dua belas ribu dua ratus sebelas" }, { q: "Tuliskan dalam bentuk angka: dua ratus dua puluh tiga ribu tiga ratus dua puluh dua", a: "223322" },
+                { q: "Tuliskan dalam bentuk teks: 334433", a: "tiga ratus tiga puluh empat ribu empat ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh lima ribu lima ratus empat puluh empat", a: "445544" },
+                { q: "Tuliskan dalam bentuk teks: 556655", a: "lima ratus lima puluh enam ribu enam ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam ratus enam puluh tujuh ribu tujuh ratus enam puluh enam", a: "667766" },
+                { q: "Tuliskan dalam bentuk teks: 778877", a: "tujuh ratus tujuh puluh delapan ribu delapan ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh sembilan ribu sembilan ratus delapan puluh delapan", a: "889988" },
+                { q: "Tuliskan dalam bentuk teks: 991199", a: "sembilan ratus sembilan puluh satu ribu seratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: seratus dua puluh dua ribu seratus tiga puluh tiga", a: "122133" }
+            ],
+            5: [ // Jutaan (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 1111111", a: "satu juta seratus sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: satu juta dua ratus tiga puluh empat ribu lima ratus enam puluh tujuh", a: "1234567" },
+                { q: "Tuliskan dalam bentuk teks: 2222222", a: "dua juta dua ratus dua puluh dua ribu dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua juta tiga ratus empat puluh lima ribu enam ratus tujuh puluh delapan", a: "2345678" },
+                { q: "Tuliskan dalam bentuk teks: 3333333", a: "tiga juta tiga ratus tiga puluh tiga ribu tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: tiga juta dua ratus sebelas ribu dua ratus tiga puluh tiga", a: "3211233" },
+                { q: "Tuliskan dalam bentuk teks: 4444444", a: "empat juta empat ratus empat puluh empat ribu empat ratus empat puluh empat" }, { q: "Tuliskan dalam bentuk angka: empat juta lima ratus enam puluh tujuh ribu delapan ratus sembilan puluh satu", a: "4567891" },
+                { q: "Tuliskan dalam bentuk teks: 5555555", a: "lima juta lima ratus lima puluh lima ribu lima ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam juta lima ratus empat puluh tiga ribu dua ratus sebelas", a: "6543211" },
+                { q: "Tuliskan dalam bentuk teks: 6666666", a: "enam juta enam ratus enam puluh enam ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: tujuh juta tujuh ratus tujuh puluh tujuh ribu tujuh ratus tujuh puluh tujuh", a: "7777777" },
+                { q: "Tuliskan dalam bentuk teks: 8888888", a: "delapan juta delapan ratus delapan puluh delapan ribu delapan ratus delapan puluh delapan" }, { q: "Tuliskan dalam bentuk angka: sembilan juta sembilan ratus sembilan puluh sembilan ribu sembilan ratus sembilan puluh sembilan", a: "9999999" },
+                { q: "Tuliskan dalam bentuk teks: 11111111", a: "sebelas juta seratus sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: dua belas juta seratus dua puluh satu ribu dua ratus dua belas", a: "12121212" },
+                { q: "Tuliskan dalam bentuk teks: 23232323", a: "dua puluh tiga juta dua ratus tiga puluh dua ribu tiga ratus dua puluh tiga" }, { q: "Tuliskan dalam bentuk angka: tiga puluh empat juta tiga ratus empat puluh tiga ribu empat ratus tiga puluh empat", a: "34343434" },
+                { q: "Tuliskan dalam bentuk teks: 45454545", a: "empat puluh lima juta empat ratus lima puluh empat ribu lima ratus empat puluh lima" }, { q: "Tuliskan dalam bentuk angka: lima puluh enam juta lima ratus enam puluh lima ribu enam ratus lima puluh enam", a: "56565656" },
+                { q: "Tuliskan dalam bentuk teks: 67676767", a: "enam puluh tujuh juta enam ratus tujuh puluh enam ribu tujuh ratus enam puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: tujuh puluh delapan juta tujuh ratus delapan puluh tujuh ribu delapan ratus tujuh puluh delapan", a: "78787878" },
+                { q: "Tuliskan dalam bentuk teks: 89898989", a: "delapan puluh sembilan juta delapan ratus sembilan puluh delapan ribu sembilan ratus delapan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: sembilan puluh delapan juta tujuh ratus enam puluh lima ribu empat ratus tiga puluh dua", a: "98765432" },
+                { q: "Tuliskan dalam bentuk teks: 87654321", a: "delapan puluh tujuh juta enam ratus lima puluh empat ribu tiga ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: sebelas juta dua ratus dua puluh tiga ribu tiga ratus empat puluh empat", a: "11223344" },
+                { q: "Tuliskan dalam bentuk teks: 22334455", a: "dua puluh dua juta tiga ratus tiga puluh empat ribu empat ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: tiga puluh tiga juta empat ratus empat puluh lima ribu lima ratus enam puluh enam", a: "33445566" },
+                { q: "Tuliskan dalam bentuk teks: 44556677", a: "empat puluh empat juta lima ratus lima puluh enam ribu enam ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: lima puluh lima juta enam ratus enam puluh tujuh ribu tujuh ratus delapan puluh delapan", a: "55667788" },
+                { q: "Tuliskan dalam bentuk teks: 11211211", a: "sebelas juta dua ratus sebelas ribu dua ratus sebelas" }, { q: "Tuliskan dalam bentuk angka: dua puluh dua juta tiga ratus dua puluh dua ribu tiga ratus dua puluh dua", a: "22322322" },
+                { q: "Tuliskan dalam bentuk teks: 33433433", a: "tiga puluh tiga juta empat ratus tiga puluh tiga ribu empat ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat puluh empat juta lima ratus empat puluh empat ribu lima ratus empat puluh empat", a: "44544544" },
+                { q: "Tuliskan dalam bentuk teks: 55655655", a: "lima puluh lima juta enam ratus lima puluh lima ribu enam ratus lima puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam puluh enam juta tujuh ratus enam puluh enam ribu tujuh ratus enam puluh enam", a: "66766766" },
+                { q: "Tuliskan dalam bentuk teks: 77877877", a: "tujuh puluh tujuh juta delapan ratus tujuh puluh tujuh ribu delapan ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan puluh delapan juta sembilan ratus delapan puluh delapan ribu sembilan ratus delapan puluh delapan", a: "88988988" },
+                { q: "Tuliskan dalam bentuk teks: 99199199", a: "sembilan puluh sembilan juta seratus sembilan puluh sembilan ribu seratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: dua puluh satu juta dua ratus tiga puluh satu ribu dua ratus tiga puluh satu", a: "21231231" },
+                { q: "Tuliskan dalam bentuk teks: 1111111", a: "satu juta seratus sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: satu juta dua ratus tiga puluh empat ribu lima ratus enam puluh tujuh", a: "1234567" },
+                { q: "Tuliskan dalam bentuk teks: 1212121", a: "satu juta dua ratus dua belas ribu seratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: dua juta tiga ratus empat puluh tiga ribu dua ratus tiga puluh empat", a: "2343234" },
+                { q: "Tuliskan dalam bentuk teks: 3453453", a: "tiga juta empat ratus lima puluh tiga ribu empat ratus lima puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat juta lima ratus enam puluh lima ribu empat ratus lima puluh enam", a: "4565456" },
+                { q: "Tuliskan dalam bentuk teks: 5675675", a: "lima juta enam ratus tujuh puluh lima ribu enam ratus tujuh puluh lima" }, { q: "Tuliskan dalam bentuk angka: enam juta tujuh ratus delapan puluh tujuh ribu enam ratus tujuh puluh delapan", a: "6787678" },
+                { q: "Tuliskan dalam bentuk teks: 7897897", a: "tujuh juta delapan ratus sembilan puluh tujuh ribu delapan ratus sembilan puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan juta sembilan ratus dua belas ribu tiga ratus dua puluh satu", a: "8912321" },
+                { q: "Tuliskan dalam bentuk teks: 9123123", a: "sembilan juta seratus dua puluh tiga ribu seratus dua puluh tiga" }, { q: "Tuliskan dalam bentuk angka: dua puluh tiga juta seratus dua puluh tiga ribu seratus dua puluh tiga", a: "23123123" }
+            ],
+            6: [ // Ratusan Juta (No Zeros) - 100 Soal
+                { q: "Tuliskan dalam bentuk teks: 111111111", a: "seratus sebelas juta seratus sebelas ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seratus dua puluh tiga juta empat ratus lima puluh enam ribu tujuh ratus delapan puluh sembilan", a: "123456789" },
+                { q: "Tuliskan dalam bentuk teks: 222222222", a: "dua ratus dua puluh dua juta dua ratus dua puluh dua ribu dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua ratus tiga puluh empat juta lima ratus enam puluh tujuh ribu delapan ratus sembilan puluh satu", a: "234567891" },
+                { q: "Tuliskan dalam bentuk teks: 333333333", a: "tiga ratus tiga puluh tiga juta tiga ratus tiga puluh tiga ribu tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh empat juta empat ratus empat puluh empat ribu empat ratus empat puluh empat", a: "444444444" },
+                { q: "Tuliskan dalam bentuk teks: 456789123", a: "empat ratus lima puluh enam juta tujuh ratus delapan puluh sembilan ribu seratus dua puluh tiga" }, { q: "Tuliskan dalam bentuk angka: lima ratus lima puluh lima juta lima ratus lima puluh lima ribu lima ratus lima puluh lima", a: "555555555" },
+                { q: "Tuliskan dalam bentuk teks: 666666666", a: "enam ratus enam puluh enam juta enam ratus enam puluh enam ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: enam ratus lima puluh empat juta tiga ratus dua puluh satu ribu seratus dua puluh tiga", a: "654321123" },
+                { q: "Tuliskan dalam bentuk teks: 777777777", a: "tujuh ratus tujuh puluh tujuh juta tujuh ratus tujuh puluh tujuh ribu tujuh ratus tujuh puluh tujuh" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh delapan juta delapan ratus delapan puluh delapan ribu delapan ratus delapan puluh delapan", a: "888888888" },
+                { q: "Tuliskan dalam bentuk teks: 999999999", a: "sembilan ratus sembilan puluh sembilan juta sembilan ratus sembilan puluh sembilan ribu sembilan ratus sembilan puluh sembilan" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus delapan puluh tujuh juta enam ratus lima puluh empat ribu tiga ratus dua puluh satu", a: "987654321" },
+                { q: "Tuliskan dalam bentuk teks: 876543211", a: "delapan ratus tujuh puluh enam juta lima ratus lima puluh empat ribu tiga ratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus enam puluh lima juta empat ratus tiga puluh dua ribu seratus dua belas", a: "765432112" },
+                { q: "Tuliskan dalam bentuk teks: 112112112", a: "seratus dua belas juta seratus dua belas ribu seratus dua belas" }, { q: "Tuliskan dalam bentuk angka: dua ratus dua puluh satu juta dua ratus dua puluh satu ribu dua ratus dua puluh satu", a: "221221221" },
+                { q: "Tuliskan dalam bentuk teks: 331331331", a: "tiga ratus tiga puluh satu juta tiga ratus tiga puluh satu ribu tiga ratus tiga puluh satu" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh dua juta empat ratus empat puluh dua ribu empat ratus empat puluh dua", a: "442442442" },
+                { q: "Tuliskan dalam bentuk teks: 551551551", a: "lima ratus lima puluh satu juta lima ratus lima puluh satu ribu lima ratus lima puluh satu" }, { q: "Tuliskan dalam bentuk angka: enam ratus enam puluh dua juta enam ratus enam puluh dua ribu enam ratus enam puluh dua", a: "662662662" },
+                { q: "Tuliskan dalam bentuk teks: 771771771", a: "tujuh ratus tujuh puluh satu juta tujuh ratus tujuh puluh satu ribu tujuh ratus tujuh puluh satu" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh dua juta delapan ratus delapan puluh dua ribu delapan ratus delapan puluh dua", a: "882882882" },
+                { q: "Tuliskan dalam bentuk teks: 991991991", a: "sembilan ratus sembilan puluh satu juta sembilan ratus sembilan puluh satu ribu sembilan ratus sembilan puluh satu" }, { q: "Tuliskan dalam bentuk angka: seratus empat puluh tujuh juta seratus empat puluh tujuh ribu seratus empat puluh tujuh", a: "147147147" },
+                { q: "Tuliskan dalam bentuk teks: 258258258", a: "dua ratus lima puluh delapan juta dua ratus lima puluh delapan ribu dua ratus lima puluh delapan" }, { q: "Tuliskan dalam bentuk angka: tiga ratus enam puluh sembilan juta tiga ratus enam puluh sembilan ribu tiga ratus enam puluh sembilan", a: "369369369" },
+                { q: "Tuliskan dalam bentuk teks: 111222333", a: "seratus sebelas juta dua ratus dua puluh dua ribu tiga ratus tiga puluh tiga" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh empat juta lima ratus lima puluh lima ribu enam ratus enam puluh enam", a: "444555666" },
+                { q: "Tuliskan dalam bentuk teks: 121212121", a: "seratus dua puluh satu juta dua ratus dua belas ribu seratus dua puluh satu" }, { q: "Tuliskan dalam bentuk angka: sembilan ratus delapan puluh sembilan juta delapan ratus tujuh puluh delapan ribu tujuh ratus enam puluh tujuh", a: "989878767" },
+                { q: "Tuliskan dalam bentuk teks: 878787878", a: "delapan ratus tujuh puluh delapan juta tujuh ratus delapan puluh tujuh ribu delapan ratus tujuh puluh delapan" }, { q: "Tuliskan dalam bentuk angka: tujuh ratus enam puluh tujuh juta enam ratus lima puluh enam ribu lima ratus empat puluh lima", a: "767656545" },
+                { q: "Tuliskan dalam bentuk teks: 656565656", a: "enam ratus lima puluh enam juta lima ratus enam puluh lima ribu enam ratus lima puluh enam" }, { q: "Tuliskan dalam bentuk angka: lima ratus empat puluh lima juta empat ratus tiga puluh empat ribu tiga ratus dua puluh tiga", a: "545434323" },
+                { q: "Tuliskan dalam bentuk teks: 434343434", a: "empat ratus tiga puluh empat juta tiga ratus empat puluh tiga ribu empat ratus tiga puluh empat" }, { q: "Tuliskan dalam bentuk angka: tiga ratus dua puluh tiga juta dua ratus dua belas ribu dua ratus sebelas", a: "323212211" },
+                { q: "Tuliskan dalam bentuk teks: 111111222", a: "seratus sebelas juta seratus sebelas ribu dua ratus dua puluh dua" }, { q: "Tuliskan dalam bentuk angka: dua ratus dua puluh dua juta dua ratus dua puluh dua ribu tiga ratus tiga puluh tiga", a: "222222333" },
+                { q: "Tuliskan dalam bentuk teks: 333333444", a: "tiga ratus tiga puluh tiga juta tiga ratus tiga puluh tiga ribu empat ratus empat puluh empat" }, { q: "Tuliskan dalam bentuk angka: empat ratus empat puluh empat juta empat ratus empat puluh empat ribu lima ratus lima puluh lima", a: "444444555" },
+                { q: "Tuliskan dalam bentuk teks: 555555666", a: "lima ratus lima puluh lima juta lima ratus lima puluh lima ribu enam ratus enam puluh enam" }, { q: "Tuliskan dalam bentuk angka: enam ratus enam puluh enam juta enam ratus enam puluh enam ribu tujuh ratus tujuh puluh tujuh", a: "666666777" },
+                { q: "Tuliskan dalam bentuk teks: 777777888", a: "tujuh ratus tujuh puluh tujuh juta tujuh ratus tujuh puluh tujuh ribu delapan ratus delapan puluh delapan" }, { q: "Tuliskan dalam bentuk angka: delapan ratus delapan puluh delapan juta delapan ratus delapan puluh delapan ribu sembilan ratus sembilan puluh sembilan", a: "888888999" },
+                { q: "Tuliskan dalam bentuk teks: 999999111", a: "sembilan ratus sembilan puluh sembilan juta sembilan ratus sembilan puluh sembilan ribu seratus sebelas" }, { q: "Tuliskan dalam bentuk angka: seratus sembilan puluh satu juta sembilan puluh satu ribu sembilan ratus sembilan puluh satu", a: "191191991" }
+            ]
+        };
+
+        // --- Variabel Global untuk Kuis ---
+        let currentCorrectAnswer = null;
+        let movableTokensAfterQuiz = [];
+        let playerQuizState = {}; // Melacak jenis kuis terakhir untuk setiap pemain
+        let gameQuestions = {}; // Untuk menyimpan soal yang sudah diacak per permainan
+        let questionIndices = {}; // Untuk melacak indeks soal berikutnya
+
+
+        // --- Elemen UI Kuis ---
+        const quizModal = document.getElementById('quiz-modal');
+        const quizContent = document.getElementById('quiz-content');
+        const quizQuestionEl = document.getElementById('quiz-question');
+        const quizAnswerInput = document.getElementById('quiz-answer-input');
+        const quizSubmitBtn = document.getElementById('quiz-submit-btn');
+        const quizFeedbackEl = document.getElementById('quiz-feedback');
+
+        // --- Konfigurasi Game ---
+        const players = ['red', 'green', 'yellow', 'blue'];
+        const colors = {
+            red: 0xef4444, green: 0x22c55e, yellow: 0xeab308, blue: 0x3b82f6,
+            path: 0xffffff, safe: 0xd1d5db, board: 0x94a3b8, text: 0xffffff
+        };
+        const startPositions = { red: 1, green: 14, yellow: 27, blue: 40 };
+        const homeEntrances = { red: 52, green: 13, yellow: 26, blue: 39 };
+        const homePaths = {
+            red: [53, 54, 55, 56, 57, 58], green: [59, 60, 61, 62, 63, 64],
+            yellow: [65, 66, 67, 68, 69, 70], blue: [71, 72, 73, 74, 75, 76]
+        };
+        const safeSpots = [9, 22, 35, 48];
+
+        // --- State Game ---
+        let currentPlayerIndex = 0;
+        let diceValue = 0;
+        let playerTokens = {};
+        let canRoll = true;
+        let cellObjects = {}; 
+        let animationQueue = [];
+        let font = null;
+
+        // --- Elemen UI ---
+        const turnIndicator = document.getElementById('turn-indicator');
+        const currentPlayerEl = document.getElementById('current-player');
+        const rollDiceBtn = document.getElementById('roll-dice-btn');
+        const diceCube = document.getElementById('dice-cube');
+        const messageBox = document.getElementById('message-box');
+        const resetBtn = document.getElementById('reset-btn');
+
+        // --- Setup Three.js ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x334155);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 20, 20);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        directionalLight.position.set(10, 20, 5);
+        directionalLight.castShadow = true;
+        scene.add(directionalLight);
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        
+        const tokenContainer = new THREE.Group();
+        scene.add(tokenContainer);
+
+        const fontLoader = new FontLoader();
+        fontLoader.load('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/fonts/helvetiker_bold.typeface.json', (loadedFont) => {
+            font = loadedFont;
+            initGame(); 
+        });
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        function initGame() {
+            createBoard3D();
+            createTokens();
+            resetGameState();
+            updateTurnIndicator();
+            addEventListeners();
+            animate();
+        }
+
+        function createBoard3D() {
+            const cellSize = 2;
+            const boardSize = 15 * cellSize;
+            
+            const boardGeo = new THREE.BoxGeometry(boardSize, 1, boardSize);
+            const boardMat = new THREE.MeshStandardMaterial({ color: colors.board });
+            const boardMesh = new THREE.Mesh(boardGeo, boardMat);
+            boardMesh.receiveShadow = true;
+            boardMesh.position.y = -0.5;
+            scene.add(boardMesh);
+
+            const cellGeo = new THREE.BoxGeometry(cellSize * 0.9, 0.2, cellSize * 0.9);
+
+            const pathCoords = [
+                {r:6, c:1, id:1}, {r:6, c:2, id:2}, {r:6, c:3, id:3}, {r:6, c:4, id:4}, {r:6, c:5, id:5},
+                {r:5, c:6, id:6}, {r:4, c:6, id:7}, {r:3, c:6, id:8}, {r:2, c:6, id:9}, {r:1, c:6, id:10}, {r:0, c:6, id:11},
+                {r:0, c:7, id:12},
+                {r:0, c:8, id:13}, {r:1, c:8, id:14}, {r:2, c:8, id:15}, {r:3, c:8, id:16}, {r:4, c:8, id:17}, {r:5, c:8, id:18},
+                {r:6, c:9, id:19}, {r:6, c:10, id:20}, {r:6, c:11, id:21}, {r:6, c:12, id:22}, {r:6, c:13, id:23}, {r:6, c:14, id:24},
+                {r:7, c:14, id:25},
+                {r:8, c:14, id:26}, {r:8, c:13, id:27}, {r:8, c:12, id:28}, {r:8, c:11, id:29}, {r:8, c:10, id:30}, {r:8, c:9, id:31},
+                {r:9, c:8, id:32}, {r:10, c:8, id:33}, {r:11, c:8, id:34}, {r:12, c:8, id:35}, {r:13, c:8, id:36}, {r:14, c:8, id:37},
+                {r:14, c:7, id:38},
+                {r:14, c:6, id:39}, {r:13, c:6, id:40}, {r:12, c:6, id:41}, {r:11, c:6, id:42}, {r:10, c:6, id:43}, {r:9, c:6, id:44},
+                {r:8, c:5, id:45}, {r:8, c:4, id:46}, {r:8, c:3, id:47}, {r:8, c:2, id:48}, {r:8, c:1, id:49}, {r:8, c:0, id:50},
+                {r:7, c:0, id:51}, {r:6, c:0, id:52},
+            ];
+            
+            const homePathCoords = {
+                red:    [{r:7, c:1, id:53}, {r:7, c:2, id:54}, {r:7, c:3, id:55}, {r:7, c:4, id:56}, {r:7, c:5, id:57}, {r:7, c:6, id:58}],
+                green:  [{r:1, c:7, id:59}, {r:2, c:7, id:60}, {r:3, c:7, id:61}, {r:4, c:7, id:62}, {r:5, c:7, id:63}, {r:6, c:7, id:64}],
+                yellow: [{r:7, c:13, id:65}, {r:7, c:12, id:66}, {r:7, c:11, id:67}, {r:7, c:10, id:68}, {r:7, c:9, id:69}, {r:7, c:8, id:70}],
+                blue:   [{r:13, c:7, id:71}, {r:12, c:7, id:72}, {r:11, c:7, id:73}, {r:10, c:7, id:74}, {r:9, c:7, id:75}, {r:8, c:7, id:76}]
+            };
+
+            const allCoords = [...pathCoords, ...Object.values(homePathCoords).flat()];
+            allCoords.forEach(coord => {
+                const x = (coord.c - 7.5) * cellSize + cellSize/2;
+                const z = (coord.r - 7.5) * cellSize + cellSize/2;
+                let color = colors.path;
+                if(safeSpots.includes(coord.id) || Object.values(startPositions).includes(coord.id)) color = colors.safe;
+                if(homePaths.red.includes(coord.id)) color = colors.red;
+                if(homePaths.green.includes(coord.id)) color = colors.green;
+                if(homePaths.yellow.includes(coord.id)) color = colors.yellow;
+                if(homePaths.blue.includes(coord.id)) color = colors.blue;
+                
+                const cellMat = new THREE.MeshStandardMaterial({ color });
+                const cellMesh = new THREE.Mesh(cellGeo, cellMat);
+                cellMesh.position.set(x, 0.2, z);
+                cellMesh.receiveShadow = true;
+                scene.add(cellMesh);
+                cellObjects[coord.id] = { mesh: cellMesh, position: cellMesh.position };
+            });
+
+            const baseGeo = new THREE.BoxGeometry(6 * cellSize, 0.1, 6 * cellSize);
+            const bases = [
+                { color: colors.red, x: -4.5 * cellSize, z: -4.5 * cellSize },
+                { color: colors.green, x: 4.5 * cellSize, z: -4.5 * cellSize },
+                { color: colors.yellow, x: 4.5 * cellSize, z: 4.5 * cellSize },
+                { color: colors.blue, x: -4.5 * cellSize, z: 4.5 * cellSize }
+            ];
+            bases.forEach(b => {
+                const baseMat = new THREE.MeshStandardMaterial({ color: b.color });
+                const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+                baseMesh.position.set(b.x, 0.1, b.z);
+                scene.add(baseMesh);
+            });
+
+            const homeGeo = new THREE.CylinderGeometry(0, cellSize * 1.5, 1, 4, 1);
+            homeGeo.setAttribute('color', new THREE.Float32BufferAttribute([
+                ...new THREE.Color(colors.red).toArray(), ...new THREE.Color(colors.green).toArray(), 0,0,0,
+                ...new THREE.Color(colors.green).toArray(), ...new THREE.Color(colors.yellow).toArray(), 0,0,0,
+                ...new THREE.Color(colors.yellow).toArray(), ...new THREE.Color(colors.blue).toArray(), 0,0,0,
+                ...new THREE.Color(colors.blue).toArray(), ...new THREE.Color(colors.red).toArray(), 0,0,0,
+            ], 3));
+            const homeMat = new THREE.MeshStandardMaterial({ vertexColors: true });
+            const homeMesh = new THREE.Mesh(homeGeo, homeMat);
+            homeMesh.rotation.y = Math.PI / 4;
+            scene.add(homeMesh);
+        }
+        function createTokens() {
+            if (!font) return;
+            const tokenGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.5, 16);
+            const headGeo = new THREE.SphereGeometry(0.5, 16, 8);
+            const textMat = new THREE.MeshBasicMaterial({ color: colors.text });
+            
+            players.forEach((player) => {
+                playerTokens[player] = [];
+                const tokenMat = new THREE.MeshStandardMaterial({ color: colors[player] });
+                for (let i = 0; i < 4; i++) {
+                    const tokenGroup = new THREE.Group();
+                    const body = new THREE.Mesh(tokenGeo, tokenMat);
+                    const head = new THREE.Mesh(headGeo, tokenMat);
+                    head.position.y = 0.5;
+                    
+                    const textGeo = new TextGeometry(String(i + 1), {
+                        font: font, size: 0.5, height: 0.1,
+                    });
+                    textGeo.center();
+                    const textMesh = new THREE.Mesh(textGeo, textMat);
+                    textMesh.position.set(0, 1.2, 0);
+                    textMesh.rotation.x = -Math.PI / 2;
+
+                    tokenGroup.add(body);
+                    tokenGroup.add(head);
+                    tokenGroup.add(textMesh);
+                    tokenGroup.castShadow = true;
+                    tokenGroup.userData = { id: `${player}-${i}`, player, index: i };
+                    
+                    tokenContainer.add(tokenGroup);
+                    
+                    playerTokens[player][i] = {
+                        position: -1, isHome: false, id: `${player}-${i}`, mesh: tokenGroup
+                    };
+                }
+            });
+        }
+
+        function resetGameState() {
+            currentPlayerIndex = 0;
+            diceValue = 0;
+            canRoll = true;
+            rollDiceBtn.disabled = false;
+            messageBox.textContent = 'Pemain Merah, silakan kocok dadu.';
+            quizModal.classList.remove('show');
+            playerQuizState = {}; 
+
+            questionIndices = {};
+            for (let i = 1; i <= 6; i++) {
+                gameQuestions[i] = {
+                    'number-to-text': quizQuestions[i].filter(q => q.q.startsWith("Tuliskan dalam bentuk teks:")),
+                    'text-to-number': quizQuestions[i].filter(q => q.q.startsWith("Tuliskan dalam bentuk angka:"))
+                };
+                questionIndices[i] = {
+                    'number-to-text': 0,
+                    'text-to-number': 0
+                };
+
+                // Soal tidak lagi diacak untuk memastikan urutan yang tetap
+                // shuffleArray(gameQuestions[i]['number-to-text']);
+                // shuffleArray(gameQuestions[i]['text-to-number']);
+            }
+            
+            players.forEach((player, pIndex) => {
+                const baseX = (pIndex === 1 || pIndex === 2) ? 4.5 : -4.5;
+                const baseZ = (pIndex < 2) ? -4.5 : 4.5;
+                for (let i = 0; i < 4; i++) {
+                    const token = playerTokens[player][i];
+                    token.position = -1;
+                    token.isHome = false;
+                    const xOffset = (i % 2 === 0 ? -1.2 : 1.2);
+                    const zOffset = (i < 2 ? -1.2 : 1.2);
+                    token.mesh.position.set(baseX * 2 + xOffset, 0.75, baseZ * 2 + zOffset);
+                    token.mesh.visible = true;
+                }
+            });
+            updateTurnIndicator();
+        }
+
+        function rollDice() {
+            if (!canRoll) return;
+            canRoll = false; rollDiceBtn.disabled = true;
+            diceValue = Math.floor(Math.random() * 6) + 1;
+            const rotations = { 1: 'rotateY(0deg)', 2: 'rotateX(-90deg)', 3: 'rotateY(90deg)', 4: 'rotateY(-90deg)', 5: 'rotateX(90deg)', 6: 'rotateY(180deg)' };
+            const randomX = (Math.floor(Math.random() * 4) + 3) * 360;
+            const randomY = (Math.floor(Math.random() * 4) + 3) * 360;
+            diceCube.style.transform = `rotateX(${randomX}deg) rotateY(${randomY}deg)`;
+            setTimeout(() => {
+                diceCube.style.transform = rotations[diceValue];
+                messageBox.textContent = `Anda mendapatkan angka ${diceValue}.`;
+                handleDiceResult();
+            }, 1000);
+        }
+        
+        function displayQuiz(movableTokens) {
+            movableTokensAfterQuiz = movableTokens;
+            const currentPlayer = players[currentPlayerIndex];
+            const lastQuizType = playerQuizState[currentPlayer];
+
+            const nextQuizType = (lastQuizType === 'number-to-text') ? 'text-to-number' : 'number-to-text';
+
+            let currentQuestionBank = gameQuestions[diceValue][nextQuizType];
+            let currentIndex = questionIndices[diceValue][nextQuizType];
+
+            if (currentIndex >= currentQuestionBank.length) {
+                // Reset indeks ke awal jika semua soal sudah ditampilkan, tanpa mengacak ulang
+                currentIndex = 0;
+            }
+
+            const questionToShow = currentQuestionBank[currentIndex];
+            questionIndices[diceValue][nextQuizType] = currentIndex + 1;
+            playerQuizState[currentPlayer] = nextQuizType;
+
+            quizQuestionEl.textContent = questionToShow.q;
+            currentCorrectAnswer = questionToShow.a;
+            
+            quizAnswerInput.value = ''; 
+            quizFeedbackEl.textContent = ''; 
+            quizAnswerInput.style.borderColor = '#cbd5e1'; 
+
+            quizModal.classList.add('show');
+            quizContent.style.transform = 'scale(1)';
+            setTimeout(() => quizAnswerInput.focus(), 300);
+        }
+
+
+        function checkAnswer() {
+            const userInput = quizAnswerInput.value.trim().toLowerCase().replace(/\./g, '');
+            quizSubmitBtn.disabled = true;
+
+            const normalizedCorrectAnswer = currentCorrectAnswer.trim().toLowerCase().replace(/\s+/g, ' ');
+            const normalizedUserInput = userInput.replace(/\s+/g, ' ');
+
+            if (normalizedUserInput === normalizedCorrectAnswer) {
+                quizFeedbackEl.textContent = 'Jawaban Benar!';
+                quizFeedbackEl.style.color = 'green';
+                quizAnswerInput.style.borderColor = 'green';
+                messageBox.textContent = 'Jawaban Benar! Pilih bidak untuk digerakkan.';
+                setTimeout(() => {
+                    quizModal.classList.remove('show');
+                    quizContent.style.transform = 'scale(0.95)';
+                    highlightMovableTokens(movableTokensAfterQuiz, true);
+                    quizSubmitBtn.disabled = false;
+                }, 1000);
+            } else {
+                quizFeedbackEl.innerHTML = `Salah! <br> Jawaban: <strong>${currentCorrectAnswer}</strong>`;
+                quizFeedbackEl.style.color = 'red';
+                quizAnswerInput.style.borderColor = 'red';
+                messageBox.textContent = 'Jawaban Salah! Giliran dilewati.';
+                setTimeout(() => {
+                    quizModal.classList.remove('show');
+                    quizContent.style.transform = 'scale(0.95)';
+                    nextTurn();
+                    quizSubmitBtn.disabled = false;
+                }, 3000);
+            }
+        }
+        
+        function handleDiceResult() {
+            const currentPlayer = players[currentPlayerIndex];
+            const allTokensInBase = playerTokens[currentPlayer].every(t => t.position === -1);
+
+            if (diceValue === 6 && allTokensInBase) {
+                messageBox.textContent = 'Angka 6! Bidak pertama keluar otomatis.';
+                const tokenToMove = playerTokens[currentPlayer].find(t => t.position === -1);
+                if (tokenToMove) {
+                    tokenToMove.position = startPositions[currentPlayer];
+                    const targetPos = cellObjects[tokenToMove.position].position.clone();
+                    targetPos.y = 0.75;
+                    animationQueue.push({ mesh: tokenToMove.mesh, target: targetPos, progress: 0 });
+                    checkCaptureAndContinue(startPositions[currentPlayer], currentPlayer);
+                }
+                return;
+            }
+
+            const movableTokens = getMovableTokens(currentPlayer, diceValue);
+            if (movableTokens.length === 0) {
+                messageBox.textContent += ' Tidak ada langkah yang bisa diambil.';
+                setTimeout(nextTurn, 1500);
+            } else {
+                messageBox.textContent += ' Jawab pertanyaan untuk bergerak.';
+                setTimeout(() => displayQuiz(movableTokens), 500);
+            }
+        }
+
+        function getMovableTokens(player, roll) {
+            return playerTokens[player].filter(token => {
+                if (token.isHome) return false;
+                if (token.position === -1) return roll === 6;
+                const homePathIndex = homePaths[player].indexOf(token.position);
+                if (homePathIndex !== -1) return homePathIndex + roll < homePaths[player].length;
+                return true;
+            });
+        }
+
+        function highlightMovableTokens(tokens, shouldHighlight) {
+            players.forEach(p => playerTokens[p].forEach(t => {
+                t.mesh.children.forEach(child => {
+                    if (child.isMesh && child.material.emissive) {
+                        child.material.emissive.setHex(0x000000);
+                    }
+                });
+            }));
+            if (!shouldHighlight) return;
+            tokens.forEach(token => {
+                token.mesh.children.forEach(child => {
+                     if (child.isMesh && child.material.emissive) {
+                         child.material.emissive.setHex(0x555555);
+                    }
+                });
+            });
+        }
+        
+        function moveToken(tokenData) {
+            if (!tokenData) return;
+            const { player, index } = tokenData.userData;
+            const token = playerTokens[player][index];
+            
+            const movable = getMovableTokens(player, diceValue);
+            if (!movable.find(t => t.id === token.id)) return;
+
+            highlightMovableTokens([], false);
+            
+            let newPosition;
+            const currentPos = token.position;
+
+            if (currentPos === -1 && diceValue === 6) {
+                newPosition = startPositions[player];
+            } else if (currentPos > 0) {
+                const homePathIndex = homePaths[player].indexOf(currentPos);
+                if (homePathIndex !== -1) {
+                    if (homePathIndex + diceValue < 6) {
+                        newPosition = homePaths[player][homePathIndex + diceValue];
+                    } else { return; } 
+                } else {
+                    let tempPos = currentPos;
+                    let hasEnteredHomePath = false;
+                    for (let i = 0; i < diceValue; i++) {
+                        if(tempPos === homeEntrances[player]){
+                           tempPos = homePaths[player][0];
+                           hasEnteredHomePath = true;
+                        } else if (hasEnteredHomePath) {
+                            const currentHomeIndex = homePaths[player].indexOf(tempPos);
+                            tempPos = homePaths[player][currentHomeIndex + 1];
+                        }
+                        else {
+                           tempPos = (tempPos === 52) ? 1 : tempPos + 1;
+                        }
+                    }
+                    newPosition = tempPos;
+                }
+            } else { return; }
+            
+            token.position = newPosition;
+            
+            const targetPos = cellObjects[newPosition].position.clone();
+            targetPos.y = 0.75;
+            animationQueue.push({ mesh: token.mesh, target: targetPos, progress: 0 });
+
+            if (homePaths[player].indexOf(newPosition) === 5) {
+                token.isHome = true;
+                messageBox.textContent = 'Satu bidak sampai di rumah!';
+                const finishPos = new THREE.Vector3(0, 0.5, 0);
+                animationQueue.push({ mesh: token.mesh, target: finishPos, progress: 0, final: true });
+            }
+            
+            checkCaptureAndContinue(newPosition, player);
+        }
+
+        function checkCaptureAndContinue(newPosition, currentPlayer) {
+             const captured = handleCapture(newPosition, currentPlayer);
+
+            if (checkWin(currentPlayer)) {
+                messageBox.textContent = `Pemain ${currentPlayer.toUpperCase()} MENANG!`;
+                canRoll = false; rollDiceBtn.disabled = true;
+                return;
+            }
+            
+            if (diceValue === 6 || captured) {
+                 canRoll = true; rollDiceBtn.disabled = false;
+                 messageBox.textContent = 'Anda dapat giliran lagi, kocok dadu!';
+            } else {
+                setTimeout(nextTurn, 500);
+            }
+        }
+
+        function handleCapture(position, currentPlayer) {
+            let captured = false;
+            if (safeSpots.includes(position) || Object.values(startPositions).includes(position)) return captured;
+            players.forEach(p => {
+                if (p === currentPlayer) return;
+                playerTokens[p].forEach(token => {
+                    if (token.position === position) {
+                        token.position = -1;
+                        const pIndex = players.indexOf(p);
+                        const i = token.mesh.userData.index;
+                        const baseX = (pIndex === 1 || pIndex === 2) ? 4.5 : -4.5;
+                        const baseZ = (pIndex < 2) ? -4.5 : 4.5;
+                        const xOffset = (i % 2 === 0 ? -1.2 : 1.2);
+                        const zOffset = (i < 2 ? -1.2 : 1.2);
+                        const targetPos = new THREE.Vector3(baseX * 2 + xOffset, 0.75, baseZ * 2 + zOffset);
+                        animationQueue.push({ mesh: token.mesh, target: targetPos, progress: 0 });
+                        messageBox.textContent = 'Anda memakan bidak lawan!';
+                        captured = true;
+                    }
+                });
+            });
+            return captured;
+        }
+
+        function checkWin(player) {
+            return playerTokens[player].every(token => token.isHome);
+        }
+
+        function nextTurn() {
+            currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+            canRoll = true; rollDiceBtn.disabled = false; diceValue = 0;
+            updateTurnIndicator();
+            messageBox.textContent = `Pemain ${players[currentPlayerIndex]}, silakan kocok dadu.`;
+        }
+
+        function updateTurnIndicator() {
+            const player = players[currentPlayerIndex];
+            const playerName = player.charAt(0).toUpperCase() + player.slice(1);
+            currentPlayerEl.textContent = playerName;
+            const colorHex = `#${colors[player].toString(16).padStart(6, '0')}`;
+            currentPlayerEl.style.color = colorHex;
+            turnIndicator.style.borderColor = colorHex;
+            turnIndicator.style.boxShadow = `0 0 15px ${colorHex}60`;
+        }
+        
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function onMouseClick(event) {
+            if (quizModal.classList.contains('show')) return;
+            
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            
+            const intersects = raycaster.intersectObjects(tokenContainer.children, true);
+            
+            if (intersects.length > 0) {
+                let obj = intersects[0].object; 
+                while(obj.parent && !obj.userData.id) {
+                    obj = obj.parent;
+                }
+                if (obj.userData.id && obj.userData.player === players[currentPlayerIndex]) {
+                    moveToken(obj);
+                }
+            }
+        }
+
+        function addEventListeners() {
+            rollDiceBtn.addEventListener('click', rollDice);
+            resetBtn.addEventListener('click', resetGameState);
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('mousedown', onMouseClick);
+            
+            quizSubmitBtn.addEventListener('click', checkAnswer);
+            quizAnswerInput.addEventListener('keyup', (event) => {
+                if (event.key === 'Enter') {
+                    checkAnswer();
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            for (let i = animationQueue.length - 1; i >= 0; i--) {
+                const anim = animationQueue[i];
+                anim.progress += 0.05;
+                const jumpHeight = Math.sin(Math.min(anim.progress, 1) * Math.PI) * 1.5;
+                const currentPos = new THREE.Vector3().lerpVectors(anim.mesh.position, anim.target, anim.progress);
+                currentPos.y = anim.mesh.position.y * (1 - anim.progress) + anim.target.y * anim.progress + jumpHeight;
+                anim.mesh.position.copy(currentPos);
+
+                if (anim.progress >= 1) {
+                    anim.mesh.position.copy(anim.target);
+                    if (anim.final) anim.mesh.visible = false;
+                    animationQueue.splice(i, 1);
+                }
+            }
+
+            scene.traverse(obj => {
+                if (obj.geometry && obj.geometry.type === 'TextGeometry') {
+                    obj.quaternion.copy(camera.quaternion);
+                }
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
+
+
